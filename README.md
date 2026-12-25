@@ -1,5 +1,5 @@
 <p align="center">
-  <img src=".github/assets/kstuff-ng.svg" alt="kstuff-ng - PlayStation 5 payload" width="100%">
+  <img src=".github/assets/kstuff-macos.jpg" alt="kstuff-macos - native macOS build of kstuff-ng" width="100%">
 </p>
 
 # kstuff-macos
