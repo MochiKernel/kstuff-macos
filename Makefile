@@ -2,6 +2,35 @@ PS5_PAYLOAD_SDK ?= /opt/ps5-payload-sdk
 
 include $(PS5_PAYLOAD_SDK)/toolchain/prospero.mk
 
+# macOS build support. Every other host keeps the defaults further down.
+# See BUILDING-MACOS.md.
+HOST_OS := $(shell uname -s)
+ifeq ($(HOST_OS),Darwin)
+BREW_PREFIX    ?= $(shell brew --prefix)
+MACOS_LLVM     ?= $(BREW_PREFIX)/opt/llvm@18
+MACOS_BINUTILS ?= $(BREW_PREFIX)/opt/binutils
+
+# The PS5 Payload SDK wrappers find Clang through LLVM_CONFIG.
+LLVM_CONFIG ?= $(MACOS_LLVM)/bin/llvm-config
+export LLVM_CONFIG
+
+# Apple's tools only produce Mach-O. The kernel parts have to be x86-64 ELF.
+HOSTCC      ?= $(MACOS_LLVM)/bin/clang --target=x86_64-unknown-linux-gnu -fuse-ld=lld -Wno-unused-command-line-argument
+HOSTAR      ?= $(MACOS_BINUTILS)/bin/ar
+HOSTSTRIP   ?= $(MACOS_BINUTILS)/bin/strip
+HOSTOBJCOPY ?= $(MACOS_BINUTILS)/bin/objcopy
+
+# GNU ld accepts the text relocations in kelf by default, lld does not.
+KELF_LDFLAGS := -Wl,-z,notext
+
+# Keep the macOS headers out. Their fortified memcpy turns into a call to
+# __memcpy_chk, which load_kelf() never relocates: a kernel panic when it runs.
+ISAL_HOST_CFLAGS := -nostdinc -isystem $(PS5_PAYLOAD_SDK)/target/include -ffreestanding -D_FORTIFY_SOURCE=0
+
+# Stop the build if load_kelf() could not relocate one of the kernel parts.
+KERNEL_ELF_CHECK := python3 scripts/check-kernel-elf.py src/kelf src/uelf/uelf.bin
+endif
+
 .DEFAULT_GOAL := all
 .DELETE_ON_ERROR:
 
@@ -75,12 +104,15 @@ all: kstuff.elf
 kstuff.elf: $(OBJS) $(FREESTANDING) $(FPKG_EMBED_OBJ) $(FPKG_WRITE_OBJ) Makefile
 	$(CC) -o $@ $(OBJS) $(FREESTANDING) $(FPKG_EMBED_OBJ) $(FPKG_WRITE_OBJ) $(LDLIBS) -Wl,-s
 
-%.o: %.c $(BUILD_CONFIG)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
-
 CORE_CFLAGS := $(CFLAGS) -O0 -fno-stack-protector -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables
 src/core/%.o: src/core/%.c $(BUILD_CONFIG)
 	$(CC) $(CPPFLAGS) $(CORE_CFLAGS) -Wno-unused-function -Wno-unused-variable -Wno-parentheses -Wno-format -Wno-string-plus-int -c -o $@ $<
+
+# Keep this after the src/core rule: GNU Make 3.81, which macOS ships, uses the
+# first pattern that matches instead of the most specific one.
+%.o: %.c $(BUILD_CONFIG)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
 src/structs.inc: src/structs-ps5.inc
 	cp $< $@
 
@@ -88,9 +120,10 @@ src/kelf.o: src/kelf.asm src/structs.inc
 	$(YASM) -f elf64 -g dwarf2 $< -o $@
 
 src/kelf: src/kelf.o
-	$(HOSTCC) -nostdlib -shared $< -o $@
+	$(HOSTCC) -nostdlib -shared $(KELF_LDFLAGS) $< -o $@
 
 src/blob_embed.o: src/blob_embed.c src/kelf src/uelf/uelf.bin $(BUILD_CONFIG)
+	$(KERNEL_ELF_CHECK)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
 src/r0run.o: src/r0run.asm
@@ -171,7 +204,7 @@ $(BEARSSL_LIB): $(MODULE)/overrides.h | modules
 
 ISAL_OBJDIR := $(ISA_L)/bin/ps5-zen2-minimal
 ISAL_LIB    := $(ISA_L)/bin/isa-l_crypto.a
-ISAL_CFLAGS := -O3 -fPIC -ffunction-sections -fdata-sections -fno-stack-protector \
+ISAL_CFLAGS := $(ISAL_HOST_CFLAGS) -O3 -fPIC -ffunction-sections -fdata-sections -fno-stack-protector \
                -U_FORTIFY_SOURCE -DNO_COMPAT_ISAL_CRYPTO_API_2_24 -DSAFE_PARAM \
                -I$(ISA_L)/include
 ISAL_ASFLAGS := -f elf64 -D SAFE_DATA -I$(ISA_L)/ -I$(ISA_L)/include/ \

@@ -107,6 +107,10 @@ See the [release history](https://github.com/EchoStretch/kstuff-ng/releases) for
 
 The repository's [build workflow](.github/workflows/build.yml) is the reference build recipe. It uses **Ubuntu 24.04**, the **PS5 Payload SDK**, **SQLite 3.46.1 compiled for PS5**, and the pinned crypto submodules.
 
+Building on a Mac? See **[BUILDING-MACOS.md](BUILDING-MACOS.md)**.
+
+New to kstuff? See **[docs/how-kstuff-works.md](docs/how-kstuff-works.md)** for short study notes and a diagram.
+
 ### Prepare the toolchain
 
 Install the tools used by CI in an Ubuntu environment with Git available:
