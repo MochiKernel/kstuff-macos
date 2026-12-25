@@ -68,7 +68,7 @@ cp sqlite3.h "$PS5_PAYLOAD_SDK/target/include/"
 
 ```sh
 cd ~
-git clone --recurse-submodules https://github.com/cippy-9/kstuff-macos.git
+git clone --recurse-submodules https://github.com/MochiKernel/kstuff-macos.git
 cd kstuff-macos
 make -j"$(sysctl -n hw.ncpu)"
 ```
